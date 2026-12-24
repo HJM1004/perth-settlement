@@ -78,7 +78,7 @@
 
   <div class="card">
     <h2>➕ 支払いを追加する 🎈</h2>
-    <p class="note">入力すると、シートに貼り付けられる1行を作ります。「シートを開く」から空いている行に貼り付けるか、そのまま手入力してください（静的ページからは認証なしでシートへ直接書き込めないためです）。</p>
+    <p class="note" id="add-note">入力すると、シートに貼り付けられる1行を作ります。「シートを開く」から空いている行に貼り付けるか、そのまま手入力してください。</p>
     <label>日付</label><input type="date" id="f-date">
     <label>内容</label><input type="text" id="f-desc" placeholder="例：スーパーで買い出し">
     <label>金額 (AUD)</label><input type="number" id="f-amt" step="0.01" min="0" placeholder="例：85.50">
@@ -97,6 +97,10 @@
 </div>
 
 <script>
+// ★★★ Apps Script のウェブアプリURLをここに貼る（SETUP.md 参照）★★★
+// 例: const APPS_SCRIPT_URL = "https://script.google.com/macros/s/XXXX/exec";
+// 空の間は、従来のコピー＆貼り付け方式で動きます。
+const APPS_SCRIPT_URL = "";
 const SHEET_ID = "1aAnpwlJ9daoivWTDYlSGsbkmMi1jxIVkm4eUzlPSJ_Q";
 const CSV_URL = "https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/export?format=csv";
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/edit?usp=sharing";
@@ -200,7 +204,12 @@ document.getElementById("f-date").value=new Date().toISOString().slice(0,10);
 document.getElementById("open-sheet").href=SHEET_URL;
 document.getElementById("reload").onclick=load;
 
-document.getElementById("make-row").onclick=()=>{
+if(APPS_SCRIPT_URL){
+  document.getElementById("add-note").textContent=
+    "入力してボタンを押すと、そのままシートに追加されます🎈";
+  document.getElementById("make-row").textContent="✨ シートに追加する";
+}
+document.getElementById("make-row").onclick=async()=>{
   const date=document.getElementById("f-date").value;
   const desc=document.getElementById("f-desc").value.trim();
   const amt=parseFloat(document.getElementById("f-amt").value);
@@ -213,6 +222,28 @@ document.getElementById("make-row").onclick=()=>{
   const per=(amt/split.length).toFixed(2);
   document.getElementById("row-out").value=
     [date,desc,amt.toFixed(2),payer,split.join(","),per,note].join("\t");
+  if(!APPS_SCRIPT_URL) return; // コピー方式（フォールバック）
+  const btn=document.getElementById("make-row");
+  btn.disabled=true; btn.textContent="送信中…";
+  try{
+    const res=await fetch(APPS_SCRIPT_URL,{
+      method:"POST",
+      headers:{"Content-Type":"text/plain;charset=utf-8"},
+      body:JSON.stringify({date,desc,amount:amt,payer,split,note})
+    });
+    const d=await res.json();
+    if(!d.ok) throw new Error(d.error||"追加に失敗しました");
+    alert("追加しました🎉 一覧を更新します");
+    document.getElementById("f-desc").value="";
+    document.getElementById("f-amt").value="";
+    document.getElementById("f-note").value="";
+    document.getElementById("row-out").value="";
+    await load();
+  }catch(e){
+    alert("追加できませんでした（"+e.message+"）。下の1行をコピーしてシートに貼り付けてください");
+  }finally{
+    btn.disabled=false; btn.textContent="✨ シートに追加する";
+  }
 };
 document.getElementById("copy-row").onclick=async()=>{
   const t=document.getElementById("row-out");
