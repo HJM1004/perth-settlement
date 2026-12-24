@@ -66,6 +66,7 @@
   <div class="card">
     <h2>💸 誰が誰にいくら払う？</h2>
     <div id="transfers">読み込み中…</div>
+    <p class="note" id="rate-note"></p>
   </div>
 
   <div class="card">
@@ -105,6 +106,8 @@ const FAMILIES = [
 ];
 const iconOf = n => (FAMILIES.find(f=>f.name===n)||{}).icon || "🏠";
 const dispOf = n => (FAMILIES.find(f=>f.name===n)||{}).disp || n;
+let audJpy = 105.53, rateNote = "換算レート: 1AUD = 105.53円（2026-12-24時点の固定レート）";
+const fmtJpy = v => "¥" + Math.round(v*audJpy).toLocaleString("ja-JP");
 const fmt = v => "AUD " + v.toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2});
 const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -159,13 +162,14 @@ function settle(payments){
 function render(payments){
   const {total,bal,transfers}=settle(payments);
   document.getElementById("total").textContent=fmt(total);
+  document.getElementById("rate-note").textContent=rateNote;
   document.getElementById("balances").innerHTML=FAMILIES.map(f=>{
     const v=bal[f.name], cls=v>0.005?"plus":(v<-0.005?"minus":"zero");
     const label=v>0.005?"受け取る":(v<-0.005?"支払う":"精算なし");
     return `<div class="fam ${cls}">${f.icon} ${f.disp}<span class="bal">${fmt(Math.abs(v))}</span>${label}</div>`;
   }).join("");
   document.getElementById("transfers").innerHTML=transfers.length
-    ? transfers.map(t=>`<div class="transfer">${iconOf(t.from)} ${esc(dispOf(t.from))} → ${iconOf(t.to)} ${esc(dispOf(t.to))}<br>${fmt(t.amount)}</div>`).join("")
+    ? transfers.map(t=>`<div class="transfer">${iconOf(t.from)} ${esc(dispOf(t.from))} → ${iconOf(t.to)} ${esc(dispOf(t.to))}<br>${fmt(t.amount)} <span class="note">（約${fmtJpy(t.amount)}）</span></div>`).join("")
     : "<p>精算は完了しています🎉</p>";
   const sorted=[...payments].sort((a,b)=>a.date<b.date?-1:1);
   document.getElementById("list").innerHTML=sorted.length
@@ -217,7 +221,18 @@ document.getElementById("copy-row").onclick=async()=>{
   catch(e){t.select();document.execCommand("copy");alert("コピーしました📋");}
 };
 
-load();
+async function loadRate(){
+  try{
+    const res=await fetch("https://api.frankfurter.dev/v1/latest?from=AUD&to=JPY");
+    if(!res.ok) throw new Error("HTTP "+res.status);
+    const d=await res.json();
+    const r=d && d.rates && d.rates.JPY;
+    if(!isFinite(r) || r<=0) throw new Error("no rate");
+    audJpy=r;
+    rateNote="換算レート: 1AUD = "+r.toFixed(2)+"円（"+(d.date||"")+"時点、Frankfurter）";
+  }catch(e){ /* keep fallback fixed rate */ }
+}
+loadRate().then(load);
 </script>
 </body>
 </html>
