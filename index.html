@@ -40,7 +40,6 @@
   .checks input{width:auto}
   .note{font-size:13px;color:#6b7f8d;line-height:1.6}
   .err{background:#ffe3da;border-radius:14px;padding:12px;font-weight:700}
-  textarea{width:100%;font-size:13px;padding:10px;border:2px dashed #f2b04e;border-radius:14px;background:#fffdf7}
 </style>
 </head>
 <body>
@@ -78,7 +77,7 @@
 
   <div class="card">
     <h2>➕ 支払いを追加する 🎈</h2>
-    <p class="note" id="add-note">入力すると、シートに貼り付けられる1行を作ります。「シートを開く」から空いている行に貼り付けるか、そのまま手入力してください。</p>
+    <p class="note" id="add-note">入力してボタンを押すと、そのままシートに追加されます🎈</p>
     <label>日付</label><input type="date" id="f-date">
     <label>内容</label><input type="text" id="f-desc" placeholder="例：スーパーで買い出し">
     <label>金額 (AUD)</label><input type="number" id="f-amt" step="0.01" min="0" placeholder="例：85.50">
@@ -87,23 +86,16 @@
     <label>割り勘に参加する家族</label>
     <div class="checks" id="f-split"></div>
     <label>備考（任意）</label><input type="text" id="f-note">
-    <p><button class="btn" id="make-row">✨ 貼り付け用の行を作る</button></p>
-    <textarea id="row-out" rows="3" readonly placeholder="ここに1行が出ます"></textarea>
-    <p>
-      <button class="btn teal" id="copy-row">📋 コピー</button>
-      <a class="btn" id="open-sheet" target="_blank" rel="noopener">📊 シートを開く</a>
-    </p>
+    <p><button class="btn" id="make-row">✨ シートに追加する</button></p>
   </div>
 </div>
 
 <script>
 // ★★★ Apps Script のウェブアプリURLをここに貼る（SETUP.md 参照）★★★
 // 例: const APPS_SCRIPT_URL = "https://script.google.com/macros/s/XXXX/exec";
-// 空の間は、従来のコピー＆貼り付け方式で動きます。
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyuD6tYI7ynGdlabvcReYS1AGdjgel50x4NwD8kyc4Mie6cTwkXCNHJ0dnPoCKdhLgmfQ/exec";
 const SHEET_ID = "1aAnpwlJ9daoivWTDYlSGsbkmMi1jxIVkm4eUzlPSJ_Q";
 const CSV_URL = "https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/export?format=csv";
-const SHEET_URL = "https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/edit?usp=sharing";
 const FAMILIES = [
   {name:"渡辺家", disp:"W家", icon:"🦘"}, {name:"千葉家", disp:"C家", icon:"🐨"},
   {name:"長谷川家", disp:"H家", icon:"🦢"}, {name:"田中家", disp:"T家", icon:"🦜"}
@@ -201,14 +193,8 @@ payerSel.innerHTML=FAMILIES.map(f=>`<option value="${f.name}">${f.icon} ${f.disp
 document.getElementById("f-split").innerHTML=FAMILIES.map(f=>
   `<label><input type="checkbox" value="${f.name}" checked> ${f.icon} ${f.disp}</label>`).join("");
 document.getElementById("f-date").value=new Date().toISOString().slice(0,10);
-document.getElementById("open-sheet").href=SHEET_URL;
 document.getElementById("reload").onclick=load;
 
-if(APPS_SCRIPT_URL){
-  document.getElementById("add-note").textContent=
-    "入力してボタンを押すと、そのままシートに追加されます🎈";
-  document.getElementById("make-row").textContent="✨ シートに追加する";
-}
 document.getElementById("make-row").onclick=async()=>{
   const date=document.getElementById("f-date").value;
   const desc=document.getElementById("f-desc").value.trim();
@@ -219,10 +205,6 @@ document.getElementById("make-row").onclick=async()=>{
   if(!date||!desc||!isFinite(amt)||amt<=0||split.length===0){
     alert("日付・内容・金額・割り勘家族を入力してください"); return;
   }
-  const per=(amt/split.length).toFixed(2);
-  document.getElementById("row-out").value=
-    [date,desc,amt.toFixed(2),payer,split.join(","),per,note].join("\t");
-  if(!APPS_SCRIPT_URL) return; // コピー方式（フォールバック）
   const btn=document.getElementById("make-row");
   btn.disabled=true; btn.textContent="送信中…";
   try{
@@ -237,19 +219,12 @@ document.getElementById("make-row").onclick=async()=>{
     document.getElementById("f-desc").value="";
     document.getElementById("f-amt").value="";
     document.getElementById("f-note").value="";
-    document.getElementById("row-out").value="";
     await load();
   }catch(e){
-    alert("追加できませんでした（"+e.message+"）。下の1行をコピーしてシートに貼り付けてください");
+    alert("追加できませんでした（"+e.message+"）。通信環境を確認して、もう一度お試しください");
   }finally{
     btn.disabled=false; btn.textContent="✨ シートに追加する";
   }
-};
-document.getElementById("copy-row").onclick=async()=>{
-  const t=document.getElementById("row-out");
-  if(!t.value){alert("先に「貼り付け用の行を作る」を押してください");return;}
-  try{await navigator.clipboard.writeText(t.value);alert("コピーしました📋 シートの空き行に貼り付けてください");}
-  catch(e){t.select();document.execCommand("copy");alert("コピーしました📋");}
 };
 
 async function loadRate(){
