@@ -168,7 +168,10 @@ function render(payments){
   document.getElementById("transfers").innerHTML=transfers.length
     ? transfers.map(t=>`<div class="transfer">${iconOf(t.from)} ${esc(dispOf(t.from))} → ${iconOf(t.to)} ${esc(dispOf(t.to))}<br>${fmt(t.amount)} <span class="note">（約${fmtJpy(t.amount)}）</span></div>`).join("")
     : "<p>精算は完了しています🎉</p>";
-  const sorted=[...payments].sort((a,b)=>a.date<b.date?-1:1);
+  // 新しいものが上：日付の降順、同日は後から追加したもの（シートの下の行）が上
+  const sorted=payments.map((p,i)=>({p,i}))
+    .sort((a,b)=>a.p.date===b.p.date ? b.i-a.i : (a.p.date<b.p.date?1:-1))
+    .map(x=>x.p);
   document.getElementById("list").innerHTML=sorted.length
     ? "<table><tr><th>日付</th><th>内容</th><th style='text-align:right'>金額</th></tr>"+
       sorted.map(p=>`<tr><td><span class="chip">${esc(p.date)}</span></td>
