@@ -61,7 +61,7 @@
     <p class="note" id="add-note">入力してボタンを押すと、そのままシートに追加されます🎈</p>
     <label>日付</label><input type="date" id="f-date">
     <label>内容</label><input type="text" id="f-desc" placeholder="例：スーパーで買い出し">
-    <label>金額 (AUD)</label><input type="number" id="f-amt" step="0.01" min="0" placeholder="例：85.50">
+    <label>金額 (AUD)</label><input type="text" inputmode="decimal" id="f-amt" placeholder="例：100 または 85.50">
     <label>支払った家族</label>
     <select id="f-payer"></select>
     <label>割り勘に参加する家族</label>
@@ -199,7 +199,11 @@ document.getElementById("reload").onclick=load;
 document.getElementById("make-row").onclick=async()=>{
   const date=document.getElementById("f-date").value;
   const desc=document.getElementById("f-desc").value.trim();
-  const amt=parseFloat(document.getElementById("f-amt").value);
+  // 整数（100）でも小数（100.5 / 100.50）でも受け付ける。全角数字・カンマも許容。
+  const amtRaw=document.getElementById("f-amt").value.trim()
+    .replace(/[０-９．]/g,c=>c==="．"?".":String.fromCharCode(c.charCodeAt(0)-0xFEE0))
+    .replace(/,/g,"");
+  const amt=/^\d+(\.\d{1,2})?$/.test(amtRaw)?parseFloat(amtRaw):NaN;
   const payer=payerSel.value;
   const split=[...document.querySelectorAll("#f-split input:checked")].map(i=>i.value);
   const note=document.getElementById("f-note").value.trim();
@@ -212,7 +216,8 @@ document.getElementById("make-row").onclick=async()=>{
     const res=await fetch(APPS_SCRIPT_URL,{
       method:"POST",
       headers:{"Content-Type":"text/plain;charset=utf-8"},
-      body:JSON.stringify({date,desc,amount:amt,payer,split,note})
+      // 金額は小数2桁の文字列で送る（整数100も "100.00" になり、受信側で弾かれない）
+      body:JSON.stringify({date,desc,amount:amt.toFixed(2),payer,split,note})
     });
     const d=await res.json();
     if(!d.ok) throw new Error(d.error||"追加に失敗しました");
