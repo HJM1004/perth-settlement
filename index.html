@@ -40,6 +40,10 @@
   .checks label{margin:0;background:#eef9ff;border:2px solid #bfe6f5;border-radius:999px;padding:8px 12px;cursor:pointer}
   .checks input{width:auto}
   .note{font-size:13px;color:#6b7f8d;line-height:1.6}
+  .del{border:2px solid #f3b8a6;background:#fff5f1;color:#b23c22;border-radius:999px;
+    padding:6px 12px;font-weight:800;font-size:13px;cursor:pointer;margin-top:6px}
+  .del:active{background:#ffe3da}
+  .del:disabled{opacity:.5;cursor:default}
   .err{background:#ffe3da;border-radius:14px;padding:12px;font-weight:700}
 </style>
 </head>
@@ -107,6 +111,7 @@ let audJpy = 105.53, rateNote = "換算レート: 1AUD = 105.53円（2026-12-24�
 const fmtJpy = v => "¥" + Math.round(v*audJpy).toLocaleString("ja-JP");
 const fmt = v => "AUD " + v.toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2});
 const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let currentPayments=[];
 
 function parseCSV(text){
   const rows=[]; let row=[],cell="",q=false;
@@ -172,12 +177,49 @@ function render(payments){
   const sorted=payments.map((p,i)=>({p,i}))
     .sort((a,b)=>a.p.date===b.p.date ? b.i-a.i : (a.p.date<b.p.date?1:-1))
     .map(x=>x.p);
+  currentPayments=sorted;
   document.getElementById("list").innerHTML=sorted.length
     ? "<table><tr><th>日付</th><th>内容</th><th style='text-align:right'>金額</th></tr>"+
-      sorted.map(p=>`<tr><td><span class="chip">${esc(p.date)}</span></td>
-        <td><b>${esc(p.desc)}</b><br><span class="note">${iconOf(p.payer)} ${esc(dispOf(p.payer))}支払い ／ 割り勘: ${p.split.map(n=>esc(dispOf(n))).join("・")}${p.note?"<br>"+esc(p.note):""}</span></td>
+      sorted.map((p,idx)=>`<tr><td><span class="chip">${esc(p.date)}</span></td>
+        <td><b>${esc(p.desc)}</b><br><span class="note">${iconOf(p.payer)} ${esc(dispOf(p.payer))}支払い ／ 割り勘: ${p.split.map(n=>esc(dispOf(n))).join("・")}${p.note?"<br>"+esc(p.note):""}</span>
+        <br><button class="del" onclick="deletePayment(${idx},this)">🗑 削除</button></td>
         <td class="amt">${fmt(p.amount)}</td></tr>`).join("")+"</table>"
     : "<p>まだ支払いがありません。</p>";
+}
+
+async function deletePayment(idx,btn){
+  const p=currentPayments[idx];
+  if(!p) return;
+  const ok=confirm("この支払いを削除しますか？\n\n"+
+    "日付: "+p.date+"\n内容: "+p.desc+"\n金額: "+fmt(p.amount)+"\n"+
+    "支払った家族: "+dispOf(p.payer)+"\n割り勘: "+p.split.map(dispOf).join("・")+
+    (p.note?"\n備考: "+p.note:"")+"\n\n削除すると元に戻せません。");
+  if(!ok) return;
+  btn.disabled=true; btn.textContent="削除中…";
+  try{
+    const res=await fetch(APPS_SCRIPT_URL,{
+      method:"POST",
+      headers:{"Content-Type":"text/plain;charset=utf-8"},
+      // split:[] は旧スクリプト（削除未対応）が追加処理として誤って登録しないための安全策。
+      // 新スクリプトは splitFamilies を照合に使う。
+      body:JSON.stringify({action:"delete",date:p.date,desc:p.desc,
+        amount:p.amount.toFixed(2),payer:p.payer,split:[],splitFamilies:p.split,note:p.note})
+    });
+    const d=await res.json().catch(()=>null);
+    if(!d) throw new Error("サーバーから応答を読み取れませんでした。通信環境を確認して、もう一度お試しください");
+    if(!d.ok){
+      const reason=d.error||"不明なエラー";
+      if(/割り勘/.test(reason)){
+        throw new Error("削除機能はまだ有効化されていません（Apps Scriptの更新が必要です）。");
+      }
+      throw new Error("削除できませんでした（"+reason+"）。一覧を更新してから、もう一度お試しください。");
+    }
+    alert("削除しました。一覧を更新します");
+    await load();
+  }catch(e){
+    alert(e.message);
+    btn.disabled=false; btn.textContent="🗑 削除";
+  }
 }
 
 async function load(){

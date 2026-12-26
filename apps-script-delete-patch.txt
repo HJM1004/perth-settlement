@@ -1,0 +1,48 @@
+【削除機能を有効化する手順（スマホ可・約3分）】
+
+1. スプレッドシートを開く → 拡張機能 → Apps Script
+   （スマホはブラウザでデスクトップ表示にするとメニューが出ます）
+2. doPost の中の「JSON.parse」の行のすぐ下に、下の【A】1行を貼る
+3. コードの一番下に、下の【B】を丸ごと貼る
+4. 保存（💾）
+5. デプロイ → デプロイを管理 → 編集（鉛筆）→ バージョン「新バージョン」→ デプロイ
+   ※「新しいデプロイ」ではなく既存の編集にするとURLが変わりません
+
+【A】doPost内、JSON.parseの行の直後に貼る1行:
+if(data.action==="delete"){return deleteRow_(SpreadsheetApp.getActiveSpreadsheet().getSheets()[0],data);}
+
+【B】一番下に貼る:
+function deleteRow_(sheet,d){
+  var dateStr=String(d.date||"");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(dateStr))return json_({ok:false,error:"日付が不正です"});
+  var desc=String(d.desc||"").trim();
+  var amount=Math.round(Number(d.amount)*100)/100;
+  if(!desc||!isFinite(amount)||amount<=0)return json_({ok:false,error:"削除対象が不正です"});
+  if(FAMILIES.indexOf(d.payer)<0)return json_({ok:false,error:"支払った家族が不正です"});
+  var splitKey=Array.isArray(d.splitFamilies)?d.splitFamilies.slice().sort().join(","):null;
+  var note=(d.note===undefined||d.note===null)?null:String(d.note).trim();
+  var tz=SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+  var dataEnd=findInsertRow_(sheet)-1;
+  if(dataEnd<2)return json_({ok:false,error:"該当するレコードが見つかりませんでした"});
+  var rows=sheet.getRange(2,1,dataEnd-1,7).getValues();
+  var target=-1;
+  for(var i=0;i<rows.length;i++){
+    var r=rows[i];
+    if(!(r[0] instanceof Date))continue;
+    if(Utilities.formatDate(r[0],tz,"yyyy-MM-dd")!==dateStr)continue;
+    if(String(r[1]).trim()!==desc)continue;
+    if(Math.abs(Number(r[2])-amount)>0.005)continue;
+    if(String(r[3]).trim()!==d.payer)continue;
+    if(splitKey!==null){
+      var rowSplit=String(r[4]).split(",").map(function(s){return s.trim();})
+        .filter(function(s){return s;}).sort().join(",");
+      if(rowSplit!==splitKey)continue;
+    }
+    if(note!==null&&String(r[6]||"").trim()!==note)continue;
+    target=i+2;
+  }
+  if(target<0)return json_({ok:false,error:"該当するレコードが見つかりませんでした（すでに削除済みかもしれません）"});
+  sheet.deleteRow(target);
+  rebuildSummary_(sheet);
+  return json_({ok:true});
+}
