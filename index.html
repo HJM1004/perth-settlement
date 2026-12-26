@@ -209,9 +209,27 @@ document.getElementById("make-row").onclick=async()=>{
   const amt=/^\d+(\.\d{1,2})?$/.test(amtRaw)?parseFloat(amtRaw):NaN;
   const payer=payerSel.value;
   const split=[...document.querySelectorAll("#f-split input:checked")].map(i=>i.value);
-  const note=document.getElementById("f-note").value.trim();
-  if(!date||!desc||!isFinite(amt)||amt<=0||split.length===0){
-    alert("日付・内容・金額・割り勘家族を入力してください"); return;
+  let note=document.getElementById("f-note").value.trim();
+  if(!date){ alert("日付を入力してください"); return; }
+  if(!desc){ alert("内容を入力してください"); return; }
+  if(!isFinite(amt)||amt<=0){
+    alert("金額が不正です。数字で入力してください（例：100 または 85.50）"); return;
+  }
+  if(split.length===0){ alert("割り勘に参加する家族を1つ以上選んでください"); return; }
+  // シート側の上限は10,000 AUD。超えたら円建て入力の可能性が高いので確認して換算する
+  let sendAmt=amt;
+  if(amt>10000){
+    await ratePromise; // 最新レート取得を待つ（失敗時は固定レート105.53）
+    const conv=Math.round(amt/audJpy*100)/100;
+    const ok=confirm("金額が10,000を超えています。\n円建ての金額ですか？\n\n¥"+amt.toLocaleString("ja-JP")+" を 1AUD="+audJpy.toFixed(2)+"円 で換算して、AUD "+conv.toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2})+" として追加します。\n\nAUD建てで入力し直す場合はキャンセルしてください。");
+    if(!ok) return;
+    if(conv>10000){
+      alert("換算後も上限の10,000 AUDを超えています（AUD "+conv.toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2})+"）。金額を確認してください。");
+      return;
+    }
+    const convNote="¥"+amt.toLocaleString("ja-JP")+"を換算（1AUD="+audJpy.toFixed(2)+"円）";
+    note=note?note+"／"+convNote:convNote;
+    sendAmt=conv;
   }
   const btn=document.getElementById("make-row");
   btn.disabled=true; btn.textContent="送信中…";
@@ -220,17 +238,22 @@ document.getElementById("make-row").onclick=async()=>{
       method:"POST",
       headers:{"Content-Type":"text/plain;charset=utf-8"},
       // 金額は小数2桁の文字列で送る（整数100も "100.00" になり、受信側で弾かれない）
-      body:JSON.stringify({date,desc,amount:amt.toFixed(2),payer,split,note})
+      body:JSON.stringify({date,desc,amount:sendAmt.toFixed(2),payer,split,note})
     });
-    const d=await res.json();
-    if(!d.ok) throw new Error(d.error||"追加に失敗しました");
+    const d=await res.json().catch(()=>null);
+    if(!d) throw new Error("サーバーから応答を読み取れませんでした。通信環境を確認して、もう一度お試しください");
+    if(!d.ok){
+      const reason=d.error||"不明なエラー";
+      const hint=/金額/.test(reason)?"金額は10,000 AUD以下で入力してください。円建ての場合はそのまま円額を入れると換算確認が出ます。":"入力内容を確認して、もう一度お試しください。";
+      throw new Error("追加できませんでした（"+reason+"）。"+hint);
+    }
     alert("追加しました🎉 一覧を更新します");
     document.getElementById("f-desc").value="";
     document.getElementById("f-amt").value="";
     document.getElementById("f-note").value="";
     await load();
   }catch(e){
-    alert("追加できませんでした（"+e.message+"）。通信環境を確認して、もう一度お試しください");
+    alert(e.message&&e.message.startsWith("追加できませんでした")?e.message:"追加できませんでした。通信環境を確認して、もう一度お試しください（"+e.message+"）");
   }finally{
     btn.disabled=false; btn.textContent="✨ シートに追加する";
   }
@@ -247,7 +270,8 @@ async function loadRate(){
     rateNote="換算レート: 1AUD = "+r.toFixed(2)+"円（"+(d.date||"")+"時点、Frankfurter）";
   }catch(e){ /* keep fallback fixed rate */ }
 }
-loadRate().then(load);
+const ratePromise=loadRate();
+ratePromise.then(load);
 </script>
 </body>
 </html>
