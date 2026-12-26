@@ -216,21 +216,16 @@ document.getElementById("make-row").onclick=async()=>{
     alert("金額が不正です。数字で入力してください（例：100 または 85.50）"); return;
   }
   if(split.length===0){ alert("割り勘に参加する家族を1つ以上選んでください"); return; }
-  // シート側の上限は10,000 AUD。超えたら円建て入力の可能性が高いので確認して換算する
-  let sendAmt=amt;
+  // 入力は全てAUD。シート側の上限は10,000 AUDで、超えたら小数点の入れ忘れ等を疑って確認する
   if(amt>10000){
-    await ratePromise; // 最新レート取得を待つ（失敗時は固定レート105.53）
-    const conv=Math.round(amt/audJpy*100)/100;
-    const ok=confirm("金額が10,000を超えています。\n円建ての金額ですか？\n\n¥"+amt.toLocaleString("ja-JP")+" を 1AUD="+audJpy.toFixed(2)+"円 で換算して、AUD "+conv.toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2})+" として追加します。\n\nAUD建てで入力し直す場合はキャンセルしてください。");
-    if(!ok) return;
-    if(conv>10000){
-      alert("換算後も上限の10,000 AUDを超えています（AUD "+conv.toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2})+"）。金額を確認してください。");
-      return;
-    }
-    const convNote="¥"+amt.toLocaleString("ja-JP")+"を換算（1AUD="+audJpy.toFixed(2)+"円）";
-    note=note?note+"／"+convNote:convNote;
-    sendAmt=conv;
+    const suggested=(amt/1000).toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2});
+    confirm("金額が10,000 AUDを超えています。小数点の位置は合っていますか？（例: "+amt.toLocaleString("en-AU")+" → "+suggested+"）\n\n上限は10,000 AUDのため、このままでは追加できません。金額を確認して入力し直してください。");
+    const amtField=document.getElementById("f-amt");
+    amtField.focus();
+    amtField.select();
+    return;
   }
+  const sendAmt=amt;
   const btn=document.getElementById("make-row");
   btn.disabled=true; btn.textContent="送信中…";
   try{
@@ -244,7 +239,7 @@ document.getElementById("make-row").onclick=async()=>{
     if(!d) throw new Error("サーバーから応答を読み取れませんでした。通信環境を確認して、もう一度お試しください");
     if(!d.ok){
       const reason=d.error||"不明なエラー";
-      const hint=/金額/.test(reason)?"金額は10,000 AUD以下で入力してください。円建ての場合はそのまま円額を入れると換算確認が出ます。":"入力内容を確認して、もう一度お試しください。";
+      const hint=/金額/.test(reason)?"金額は10,000 AUD以下で入力してください。小数点の位置も確認してください。":"入力内容を確認して、もう一度お試しください。";
       throw new Error("追加できませんでした（"+reason+"）。"+hint);
     }
     alert("追加しました🎉 一覧を更新します");
