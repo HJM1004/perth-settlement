@@ -29,7 +29,6 @@ function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
-    if (data && data.action === "delete") return deleteRow_(sheet, data);
     var v = validate_(data);
     if (v.error) return json_({ ok: false, error: v.error });
 
@@ -52,44 +51,6 @@ function doPost(e) {
   }
 }
 
-// action:"delete" : 日付・内容・金額・支払い家族（＋割り勘・備考）が一致する行を1行削除
-function deleteRow_(sheet, d) {
-  var dateStr = String(d.date || "");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return json_({ ok: false, error: "日付が不正です" });
-  var desc = String(d.desc || "").trim();
-  var amount = Math.round(Number(d.amount) * 100) / 100;
-  if (!desc || !isFinite(amount) || amount <= 0) return json_({ ok: false, error: "削除対象が不正です" });
-  if (FAMILIES.indexOf(d.payer) < 0) return json_({ ok: false, error: "支払った家族が不正です" });
-  var splitKey = Array.isArray(d.splitFamilies)
-    ? d.splitFamilies.slice().sort().join(",") : null;
-  var note = (d.note === undefined || d.note === null) ? null : String(d.note).trim();
-  var tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
-  var dataEnd = findInsertRow_(sheet) - 1;
-  if (dataEnd < 2) return json_({ ok: false, error: "該当するレコードが見つかりませんでした" });
-  var rows = sheet.getRange(2, 1, dataEnd - 1, 7).getValues();
-  var target = -1;
-  for (var i = 0; i < rows.length; i++) {
-    var r = rows[i];
-    if (!(r[0] instanceof Date)) continue;
-    if (Utilities.formatDate(r[0], tz, "yyyy-MM-dd") !== dateStr) continue;
-    if (String(r[1]).trim() !== desc) continue;
-    if (Math.abs(Number(r[2]) - amount) > 0.005) continue;
-    if (String(r[3]).trim() !== d.payer) continue;
-    if (splitKey !== null) {
-      var rowSplit = String(r[4]).split(",").map(function (s) { return s.trim(); })
-        .filter(function (s) { return s; }).sort().join(",");
-      if (rowSplit !== splitKey) continue;
-    }
-    if (note !== null && String(r[6] || "").trim() !== note) continue;
-    target = i + 2; // 完全一致が複数あれば最後（最新）の1行を消す
-  }
-  if (target < 0) {
-    return json_({ ok: false, error: "該当するレコードが見つかりませんでした（すでに削除済みかもしれません）" });
-  }
-  sheet.deleteRow(target);
-  rebuildSummary_(sheet);
-  return json_({ ok: true });
-}
 
 // 動作確認用（ブラウザでURLを開くと表示される）
 function doGet() {
