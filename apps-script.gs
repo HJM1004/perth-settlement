@@ -29,6 +29,27 @@ function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+    if (data.action === "delete" || data.action === "update") {
+      var ov = validate_(data.original);
+      if (ov.error) return json_({ ok: false, error: "元のレコードが不正です" });
+      var row = findRecordRow_(sheet, ov);
+      if (row < 0) return json_({ ok: false, error: "対象レコードが見つかりません（シートが更新された可能性があります）" });
+      if (data.action === "delete") {
+        sheet.deleteRow(row);
+      } else {
+        var nv = validate_(data);
+        if (nv.error) return json_({ ok: false, error: nv.error });
+        sheet.getRange(row, 1, 1, 7).setValues([[
+          nv.date, nv.desc, nv.amount, nv.payer, nv.split.join(","),
+          nv.amount / nv.split.length, nv.note
+        ]]);
+        sheet.getRange(row, 1).setNumberFormat("yyyy-mm-dd");
+        sheet.getRange(row, 3).setNumberFormat("0.00");
+        sheet.getRange(row, 6).setNumberFormat("0.00");
+      }
+      rebuildSummary_(sheet);
+      return json_({ ok: true });
+    }
     var v = validate_(data);
     if (v.error) return json_({ ok: false, error: v.error });
 
@@ -51,6 +72,28 @@ function doPost(e) {
   }
 }
 
+
+// 元レコードと一致するデータ行を探す（日付・内容・金額・支払い・割り勘・備考で照合）
+function findRecordRow_(sheet, ov) {
+  var end = findInsertRow_(sheet) - 1;
+  if (end < 2) return -1;
+  var rows = sheet.getRange(2, 1, end - 1, 7).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var d = r[0];
+    if (!(d instanceof Date)) continue;
+    if (d.getFullYear() !== ov.date.getFullYear() || d.getMonth() !== ov.date.getMonth() ||
+        d.getDate() !== ov.date.getDate()) continue;
+    if (String(r[1]).trim() !== ov.desc) continue;
+    if (Math.round(Number(r[2]) * 100) !== Math.round(ov.amount * 100)) continue;
+    if (String(r[3]).trim() !== ov.payer) continue;
+    var split = String(r[4]).split(",").map(function (x) { return x.trim(); }).sort().join(",");
+    if (split !== ov.split.slice().sort().join(",")) continue;
+    if (String(r[6] || "").trim() !== ov.note) continue;
+    return i + 2;
+  }
+  return -1;
+}
 
 // 動作確認用（ブラウザでURLを開くと表示される）
 function doGet() {

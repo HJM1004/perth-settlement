@@ -41,6 +41,9 @@
   .checks input{width:auto}
   .note{font-size:13px;color:#6b7f8d;line-height:1.6}
   .err{background:#ffe3da;border-radius:14px;padding:12px;font-weight:700}
+  .rowbtns{white-space:nowrap}
+  .mini{border:none;cursor:pointer;font-weight:900;font-size:13px;border-radius:999px;padding:6px 10px;margin:2px 0}
+  .mini.edit{background:#e8f7ff;color:#176b8a}.mini.del{background:#ffe3da;color:#b23c22}
 </style>
 </head>
 <body>
@@ -67,7 +70,7 @@
     <label>割り勘に参加する家族</label>
     <div class="checks" id="f-split"></div>
     <label>備考（任意）</label><input type="text" id="f-note">
-    <p><button class="btn" id="make-row">✨ シートに追加する</button></p>
+    <p><button class="btn" id="make-row">✨ シートに追加する</button> <button class="btn teal" id="cancel-edit" style="display:none">キャンセル</button></p>
   </div>
 
   <div class="card">
@@ -157,7 +160,10 @@ function settle(payments){
   return {total,bal,transfers};
 }
 
+let currentPayments=[];
+let editingOriginal=null;
 function render(payments){
+  currentPayments=payments;
   const {total,bal,transfers}=settle(payments);
   document.getElementById("total").textContent=fmt(total);
   document.getElementById("rate-note").textContent=rateNote;
@@ -171,17 +177,52 @@ function render(payments){
     : "<p>精算は完了しています🎉</p>";
   // 新しいものが上：日付の降順、同日は後から追加したもの（シートの下の行）が上
   const sorted=payments.map((p,i)=>({p,i}))
-    .sort((a,b)=>a.p.date===b.p.date ? b.i-a.i : (a.p.date<b.p.date?1:-1))
-    .map(x=>x.p);
+    .sort((a,b)=>a.p.date===b.p.date ? b.i-a.i : (a.p.date<b.p.date?1:-1));
   document.getElementById("list").innerHTML=sorted.length
     ? "<table><tr><th>日付</th><th>内容</th><th style='text-align:right'>金額</th></tr>"+
-      sorted.map(p=>`<tr><td><span class="chip">${esc(p.date)}</span></td>
-        <td><b>${esc(p.desc)}</b><br><span class="note">${iconOf(p.payer)} ${esc(dispOf(p.payer))}支払い ／ 割り勘: ${p.split.map(n=>esc(dispOf(n))).join("・")}${p.note?"<br>"+esc(p.note):""}</span></td>
+      sorted.map(({p,i})=>`<tr><td><span class="chip">${esc(p.date)}</span></td>
+        <td><b>${esc(p.desc)}</b><br><span class="note">${iconOf(p.payer)} ${esc(dispOf(p.payer))}支払い ／ 割り勘: ${p.split.map(n=>esc(dispOf(n))).join("・")}${p.note?"<br>"+esc(p.note):""}</span><br><span class="rowbtns"><button class="mini edit" onclick="startEdit(${i})">✏️ 修正</button> <button class="mini del" onclick="deleteRecord(${i})">🗑️ 削除</button></span></td>
         <td class="amt">${fmt(p.amount)}</td></tr>`).join("")+"</table>"
     : "<p>まだ支払いがありません。</p>";
 }
 
 
+function startEdit(i){
+  const p=currentPayments[i]; if(!p) return;
+  editingOriginal={...p,split:[...p.split]};
+  document.getElementById("f-date").value=p.date;
+  document.getElementById("f-desc").value=p.desc;
+  document.getElementById("f-amt").value=p.amount.toFixed(2);
+  payerSel.value=p.payer;
+  document.querySelectorAll("#f-split input").forEach(c=>c.checked=p.split.includes(c.value));
+  document.getElementById("f-note").value=p.note||"";
+  document.getElementById("make-row").textContent="✏️ この内容に修正する";
+  document.getElementById("cancel-edit").style.display="";
+  document.getElementById("add-note").textContent="修正モードです。内容を直して「この内容に修正する」を押してください。";
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+function cancelEdit(){
+  editingOriginal=null;
+  document.getElementById("make-row").textContent="✨ シートに追加する";
+  document.getElementById("cancel-edit").style.display="none";
+  document.getElementById("add-note").textContent="入力してボタンを押すと、そのままシートに追加されます🎈";
+  document.getElementById("f-desc").value="";document.getElementById("f-amt").value="";document.getElementById("f-note").value="";
+}
+async function postAction(payload){
+  const res=await fetch(APPS_SCRIPT_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)});
+  const d=await res.json().catch(()=>null);
+  if(!d) throw new Error("サーバーから応答を読み取れませんでした");
+  if(!d.ok) throw new Error(d.error||"不明なエラー");
+  return d;
+}
+async function deleteRecord(i){
+  const p=currentPayments[i]; if(!p) return;
+  if(!confirm("このレコードを削除しますか？\n"+p.date+" "+p.desc+" "+fmt(p.amount))) return;
+  try{
+    await postAction({action:"delete",original:{...p,amount:p.amount.toFixed(2)}});
+    alert("削除しました。一覧を更新します"); await load();
+  }catch(e){ alert("削除できませんでした（"+e.message+"）。Apps Scriptの再デプロイが済んでいるか確認してください。"); }
+}
 async function load(){
   try{
     const res=await fetch(CSV_URL+"&t="+Date.now());
@@ -200,6 +241,7 @@ document.getElementById("f-split").innerHTML=FAMILIES.map(f=>
   `<label><input type="checkbox" value="${f.name}" checked> ${f.icon} ${f.disp}</label>`).join("");
 document.getElementById("f-date").value=new Date().toISOString().slice(0,10);
 document.getElementById("reload").onclick=load;
+document.getElementById("cancel-edit").onclick=cancelEdit;
 
 document.getElementById("make-row").onclick=async()=>{
   const date=document.getElementById("f-date").value;
@@ -235,7 +277,7 @@ document.getElementById("make-row").onclick=async()=>{
       method:"POST",
       headers:{"Content-Type":"text/plain;charset=utf-8"},
       // 金額は小数2桁の文字列で送る（整数100も "100.00" になり、受信側で弾かれない）
-      body:JSON.stringify({date,desc,amount:sendAmt.toFixed(2),payer,split,note})
+      body:JSON.stringify(editingOriginal?{action:"update",original:{...editingOriginal,amount:editingOriginal.amount.toFixed(2)},date,desc,amount:sendAmt.toFixed(2),payer,split,note}:{date,desc,amount:sendAmt.toFixed(2),payer,split,note})
     });
     const d=await res.json().catch(()=>null);
     if(!d) throw new Error("サーバーから応答を読み取れませんでした。通信環境を確認して、もう一度お試しください");
@@ -244,7 +286,8 @@ document.getElementById("make-row").onclick=async()=>{
       const hint=/金額/.test(reason)?"金額は10,000 AUD以下で入力してください。小数点の位置も確認してください。":"入力内容を確認して、もう一度お試しください。";
       throw new Error("追加できませんでした（"+reason+"）。"+hint);
     }
-    alert("追加しました🎉 一覧を更新します");
+    alert(editingOriginal?"修正しました🎉 一覧を更新します":"追加しました🎉 一覧を更新します");
+    cancelEdit();
     document.getElementById("f-desc").value="";
     document.getElementById("f-amt").value="";
     document.getElementById("f-note").value="";
@@ -252,7 +295,7 @@ document.getElementById("make-row").onclick=async()=>{
   }catch(e){
     alert(e.message&&e.message.startsWith("追加できませんでした")?e.message:"追加できませんでした。通信環境を確認して、もう一度お試しください（"+e.message+"）");
   }finally{
-    btn.disabled=false; btn.textContent="✨ シートに追加する";
+    btn.disabled=false; btn.textContent=editingOriginal?"✏️ この内容に修正する":"✨ シートに追加する";
   }
 };
 
