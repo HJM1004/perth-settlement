@@ -37,7 +37,7 @@ function doPost(e) {
       if (data.action === "delete") {
         sheet.deleteRow(row);
       } else {
-        var nv = validate_(data);
+        var nv = validate_(data.record);
         if (nv.error) return json_({ ok: false, error: nv.error });
         sheet.getRange(row, 1, 1, 7).setValues([[
           nv.date, nv.desc, nv.amount, nv.payer, nv.split.join(","),

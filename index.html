@@ -277,7 +277,7 @@ document.getElementById("make-row").onclick=async()=>{
       method:"POST",
       headers:{"Content-Type":"text/plain;charset=utf-8"},
       // 金額は小数2桁の文字列で送る（整数100も "100.00" になり、受信側で弾かれない）
-      body:JSON.stringify(editingOriginal?{action:"update",original:{...editingOriginal,amount:editingOriginal.amount.toFixed(2)},date,desc,amount:sendAmt.toFixed(2),payer,split,note}:{date,desc,amount:sendAmt.toFixed(2),payer,split,note})
+      body:JSON.stringify(editingOriginal?{action:"update",original:{...editingOriginal,amount:editingOriginal.amount.toFixed(2)},record:{date,desc,amount:sendAmt.toFixed(2),payer,split,note}}:{date,desc,amount:sendAmt.toFixed(2),payer,split,note})
     });
     const d=await res.json().catch(()=>null);
     if(!d) throw new Error("サーバーから応答を読み取れませんでした。通信環境を確認して、もう一度お試しください");
